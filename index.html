@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>LLM Capability Map</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #22263a;
+    --border: #2e3250;
+    --text: #e8eaf6;
+    --text-muted: #7c83a8;
+    --radius: 16px;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'system-ui', 'Segoe UI', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow-x: hidden;
+  }
+
+  /* ── Header ── */
+  header {
+    text-align: center;
+    padding: 48px 24px 32px;
+  }
+  header h1 {
+    font-size: clamp(1.6rem, 4vw, 2.6rem);
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    background: linear-gradient(135deg, #a78bfa, #60a5fa, #34d399);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+  header p {
+    margin-top: 10px;
+    font-size: 0.95rem;
+    color: var(--text-muted);
+  }
+
+  /* ── Tooltip hint ── */
+  #hint {
+    position: fixed;
+    bottom: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(167,139,250,0.15);
+    border: 1px solid rgba(167,139,250,0.4);
+    color: #c4b5fd;
+    padding: 10px 20px;
+    border-radius: 999px;
+    font-size: 0.85rem;
+    backdrop-filter: blur(8px);
+    z-index: 100;
+    transition: opacity 0.6s ease;
+    white-space: nowrap;
+  }
+  #hint.hidden { opacity: 0; pointer-events: none; }
+
+  /* ── Map container ── */
+  #map {
+    width: 100%;
+    max-width: 900px;
+    padding: 0 24px 32px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 18px;
+  }
+
+  /* ── Node cards ── */
+  .node {
+    width: 170px;
+    height: 170px;
+    border-radius: 50%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+    position: relative;
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+    user-select: none;
+    text-align: center;
+    padding: 12px;
+  }
+  .node::before {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
+    z-index: -1;
+    opacity: 0.6;
+    transition: opacity 0.2s;
+  }
+  .node:hover { transform: scale(1.06); }
+  .node:hover::before { opacity: 1; }
+  .node.active { transform: scale(1.08); }
+  .node.active::before { opacity: 1; }
+
+  .node-emoji { font-size: 2.2rem; line-height: 1; margin-bottom: 8px; }
+  .node-label { font-size: 0.9rem; font-weight: 600; letter-spacing: 0.2px; }
+  .node-count { font-size: 0.72rem; color: rgba(255,255,255,0.55); margin-top: 4px; }
+
+  /* node color themes */
+  .node[data-id="extract"]    { background: radial-gradient(135deg at 30% 30%, #2d1b69, #1a1d27); }
+  .node[data-id="extract"]::before    { background: linear-gradient(135deg, #7c3aed, #a78bfa); border-radius: 50%; }
+  .node[data-id="extract"].active, .node[data-id="extract"]:hover { box-shadow: 0 0 32px 6px rgba(139,92,246,0.45); }
+
+  .node[data-id="generate"]   { background: radial-gradient(135deg at 30% 30%, #1e3a5f, #1a1d27); }
+  .node[data-id="generate"]::before   { background: linear-gradient(135deg, #2563eb, #60a5fa); border-radius: 50%; }
+  .node[data-id="generate"].active, .node[data-id="generate"]:hover { box-shadow: 0 0 32px 6px rgba(59,130,246,0.45); }
+
+  .node[data-id="code"]       { background: radial-gradient(135deg at 30% 30%, #0d3d3d, #1a1d27); }
+  .node[data-id="code"]::before       { background: linear-gradient(135deg, #0891b2, #22d3ee); border-radius: 50%; }
+  .node[data-id="code"].active, .node[data-id="code"]:hover { box-shadow: 0 0 32px 6px rgba(6,182,212,0.45); }
+
+  .node[data-id="think"]      { background: radial-gradient(135deg at 30% 30%, #0d3d2a, #1a1d27); }
+  .node[data-id="think"]::before      { background: linear-gradient(135deg, #059669, #34d399); border-radius: 50%; }
+  .node[data-id="think"].active, .node[data-id="think"]:hover { box-shadow: 0 0 32px 6px rgba(16,185,129,0.45); }
+
+  .node[data-id="convert"]    { background: radial-gradient(135deg at 30% 30%, #3d2a0d, #1a1d27); }
+  .node[data-id="convert"]::before    { background: linear-gradient(135deg, #d97706, #fbbf24); border-radius: 50%; }
+  .node[data-id="convert"].active, .node[data-id="convert"]:hover { box-shadow: 0 0 32px 6px rgba(245,158,11,0.45); }
+
+  .node[data-id="simulate"]   { background: radial-gradient(135deg at 30% 30%, #3d1a1a, #1a1d27); }
+  .node[data-id="simulate"]::before   { background: linear-gradient(135deg, #dc2626, #f87171); border-radius: 50%; }
+  .node[data-id="simulate"].active, .node[data-id="simulate"]:hover { box-shadow: 0 0 32px 6px rgba(239,68,68,0.45); }
+
+  .node[data-id="learn"]      { background: radial-gradient(135deg at 30% 30%, #3d1a3d, #1a1d27); }
+  .node[data-id="learn"]::before      { background: linear-gradient(135deg, #9333ea, #e879f9); border-radius: 50%; }
+  .node[data-id="learn"].active, .node[data-id="learn"]:hover { box-shadow: 0 0 32px 6px rgba(168,85,247,0.45); }
+
+  /* ── Detail Panel ── */
+  #panel {
+    width: 100%;
+    max-width: 900px;
+    padding: 0 24px 40px;
+    display: none;
+  }
+  #panel.open { display: block; animation: slideDown 0.28s ease; }
+
+  @keyframes slideDown {
+    from { opacity: 0; transform: translateY(-12px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .panel-inner {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .panel-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 24px;
+    border-bottom: 1px solid var(--border);
+  }
+  .panel-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 1.05rem;
+    font-weight: 600;
+  }
+  .panel-title span.emoji { font-size: 1.4rem; }
+  .close-btn {
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 1.3rem;
+    cursor: pointer;
+    line-height: 1;
+    padding: 4px 8px;
+    border-radius: 6px;
+    transition: color 0.15s, background 0.15s;
+  }
+  .close-btn:hover { color: var(--text); background: var(--surface2); }
+
+  .scenes-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 16px;
+    padding: 20px 24px 24px;
+  }
+
+  .scene-card {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .scene-name { font-size: 0.92rem; font-weight: 600; }
+  .scene-desc { font-size: 0.8rem; color: var(--text-muted); line-height: 1.5; }
+  .scene-prompt {
+    background: #0d0f1a;
+    border: 1px solid #1e2240;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 0.78rem;
+    color: #9ca8d4;
+    line-height: 1.6;
+    font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .copy-btn {
+    align-self: flex-end;
+    background: rgba(255,255,255,0.07);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 0.78rem;
+    padding: 5px 14px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s;
+    font-family: inherit;
+  }
+  .copy-btn:hover { background: rgba(255,255,255,0.12); color: var(--text); }
+  .copy-btn.copied { color: #34d399; border-color: #34d399; background: rgba(52,211,153,0.1); }
+
+  /* ── Footer ── */
+  footer {
+    margin-top: auto;
+    padding: 24px;
+    color: var(--text-muted);
+    font-size: 0.75rem;
+    text-align: center;
+    opacity: 0.7;
+  }
+
+  /* ── Responsive ── */
+  @media (max-width: 600px) {
+    #map { gap: 14px; }
+    .node { width: 140px; height: 140px; }
+    .node-emoji { font-size: 1.8rem; }
+    .node-label { font-size: 0.8rem; }
+    .scenes-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>LLM Capability Map</h1>
+  <p>点击节点，找到你今天可以偷懒的地方</p>
+</header>
+
+<div id="map"></div>
+<div id="panel"></div>
+
+<footer>vibe coded in 1 hour · 找到你的偷懒捷径</footer>
+
+<div id="hint">👆 点击任意能力节点开始探索</div>
+
+<script>
+const CAPABILITIES = [
+  {
+    id: 'extract',
+    emoji: '🔍',
+    label: '信息提取',
+    scenes: [
+      {
+        name: '从会议记录提取 Action Items',
+        desc: '把冗长的会议纪要变成清晰的待办清单，带负责人和截止时间',
+        prompt: `请从以下会议记录中提取所有 action items，
+格式为：
+- 负责人 | 任务描述 | 截止时间
+
+如果信息缺失请标注「待确认」。
+
+会议记录：
+[粘贴会议记录内容]`,
+      },
+      {
+        name: '从邮件链提取关键决策',
+        desc: '梳理多轮邮件中的核心结论，避免漏掉隐藏在回复里的关键信息',
+        prompt: `请阅读以下邮件链，提取所有已达成的决策和待确认事项：
+
+已决策：（列点）
+待确认：（列点）
+下一步行动：（列点）
+
+邮件链：
+[粘贴邮件内容]`,
+      },
+      {
+        name: '从文档提取结构化数据',
+        desc: '将非结构化文本转化为表格或 JSON，方便后续处理',
+        prompt: `请从以下文本中提取结构化数据，输出为 JSON 数组。
+每个条目包含字段：[字段1]、[字段2]、[字段3]。
+如某字段未提及，填 null。
+
+文本内容：
+[粘贴原始文本]`,
+      },
+    ],
+  },
+  {
+    id: 'generate',
+    emoji: '✍️',
+    label: '内容生成',
+    scenes: [
+      {
+        name: '写周报草稿',
+        desc: '把零散的工作记录整理成有条理的周报，省去组织文字的时间',
+        prompt: `请根据以下本周工作要点，帮我生成一份专业的周报草稿。
+风格：简洁、结构清晰、重点突出。
+包含：本周完成事项、遇到的挑战、下周计划。
+
+工作要点：
+[罗列本周做了什么，哪怕是碎片化的记录]`,
+      },
+      {
+        name: '生成 PR Description',
+        desc: '快速写出清楚说明改动目的和影响的 PR 描述',
+        prompt: `请根据以下代码变更摘要，生成一份 GitHub PR description。
+包含：Summary（一句话）、Motivation（为什么做）、Changes（列点）、Testing（如何测试）。
+
+变更摘要：
+[描述这个 PR 做了什么改动]`,
+      },
+      {
+        name: '写技术文档摘要',
+        desc: '把长篇技术文档浓缩为可快速消化的摘要',
+        prompt: `请将以下技术文档浓缩为一份摘要，目标读者是对该技术有基础认知的工程师。
+包含：核心概念（3句以内）、主要功能（列点）、适用场景、注意事项。
+
+原文档：
+[粘贴技术文档内容]`,
+      },
+    ],
+  },
+  {
+    id: 'code',
+    emoji: '💻',
+    label: '代码辅助',
+    scenes: [
+      {
+        name: '写单元测试',
+        desc: '为指定函数生成覆盖主路径和边界条件的单元测试',
+        prompt: `请为以下函数编写单元测试，使用 [测试框架，如 Jest/pytest]。
+覆盖：正常输入、边界值、异常/错误输入。
+每个测试用 describe/it 或等效结构组织，测试名称要描述性。
+
+函数代码：
+[粘贴函数代码]`,
+      },
+      {
+        name: '解释报错信息',
+        desc: '快速理解报错原因并获得修复思路，不用自己翻文档',
+        prompt: `我遇到了以下报错，请帮我：
+1. 用一句话解释报错原因
+2. 列出 2-3 个最可能的根本原因
+3. 针对每个原因给出具体的排查步骤
+
+报错信息：
+[粘贴完整错误信息]
+
+相关代码（可选）：
+[粘贴触发报错的代码片段]`,
+      },
+      {
+        name: '重构代码片段',
+        desc: '提升可读性、性能或可维护性，同时保持行为不变',
+        prompt: `请重构以下代码，目标是 [提高可读性 / 减少重复 / 提升性能]。
+要求：保持原有行为不变，给出重构后的完整代码，并简要说明改动点。
+
+原代码：
+[粘贴待重构代码]
+
+当前语言/框架：[例如 TypeScript + React]`,
+      },
+      {
+        name: '生成 Boilerplate',
+        desc: '快速生成项目初始文件或重复性代码框架，节省起步时间',
+        prompt: `请生成 [描述：例如 Express REST API 路由文件 / React Context + Hook 模板 / Python dataclass 定义]。
+技术栈：[语言、框架、版本]
+要求：[任何特殊需求，如 TypeScript、错误处理模式等]
+用途：[这个 boilerplate 将用来做什么]`,
+      },
+    ],
+  },
+  {
+    id: 'think',
+    emoji: '🧠',
+    label: '结构化思考',
+    scenes: [
+      {
+        name: '拆解复杂问题',
+        desc: '将模糊的大问题分解为可执行的子问题，找到切入点',
+        prompt: `请帮我拆解以下问题，使用「问题树」结构：
+1. 核心问题是什么（一句话定义）
+2. 拆分为 3-5 个子问题（每个独立可解决）
+3. 针对每个子问题，列出具体的解决思路
+
+问题描述：
+[描述你面对的复杂问题]`,
+      },
+      {
+        name: '列 Pros / Cons',
+        desc: '快速生成决策所需的利弊分析，辅助做出有依据的选择',
+        prompt: `请针对以下决策，生成一份 Pros / Cons 分析表。
+每条观点要具体（避免空话），标注影响权重（高/中/低）。
+最后给出一句你的综合建议。
+
+决策选项：
+- 选项 A：[描述]
+- 选项 B：[描述]
+
+决策背景：[简要说明当前情况和约束条件]`,
+      },
+      {
+        name: '设计方案对比表',
+        desc: '多方案横向对比，让技术选型或设计决策一目了然',
+        prompt: `请帮我制作一个方案对比表，评估以下候选方案。
+对比维度：[例如 复杂度、可维护性、性能、迁移成本、社区支持]
+输出格式：Markdown 表格 + 每个方案的一句话总结。
+
+候选方案：
+1. [方案一名称和简述]
+2. [方案二名称和简述]
+3. [方案三名称和简述（可选）]`,
+      },
+    ],
+  },
+  {
+    id: 'convert',
+    emoji: '🔄',
+    label: '格式转换',
+    scenes: [
+      {
+        name: 'JSON ↔ YAML 互转',
+        desc: '在两种配置格式之间自由转换，顺带检查语法错误',
+        prompt: `请将以下内容从 [JSON / YAML] 转换为 [YAML / JSON]。
+保持字段名和结构完全一致，添加必要的注释说明关键字段。
+
+原始内容：
+[粘贴 JSON 或 YAML 内容]`,
+      },
+      {
+        name: 'Markdown 转邮件格式',
+        desc: '把技术文档风格的 Markdown 转化为适合发送的纯文本邮件',
+        prompt: `请将以下 Markdown 内容转换为适合发送邮件的纯文本格式。
+要求：去掉 Markdown 语法符号，保留层次结构（用缩进替代标题层级），语气正式友好。
+
+Markdown 原文：
+[粘贴 Markdown 内容]
+
+收件人背景：[例如 技术团队 / 非技术管理层 / 客户]`,
+      },
+      {
+        name: '表格数据转文字描述',
+        desc: '将枯燥的数据表格转化为有洞察力的文字叙述',
+        prompt: `请根据以下表格数据，生成一段简洁的文字描述。
+突出：最显著的趋势、异常值、关键对比。
+字数控制在 150 字以内，语气客观专业。
+
+表格数据：
+[粘贴表格内容，或描述数据]
+
+分析目的：[例如 汇报给产品负责人 / 写进 changelog]`,
+      },
+    ],
+  },
+  {
+    id: 'simulate',
+    emoji: '🎭',
+    label: '对话模拟',
+    scenes: [
+      {
+        name: '模拟用户提问测试产品',
+        desc: '让 AI 扮演目标用户，提前发现产品逻辑漏洞和边界情况',
+        prompt: `请扮演一个 [目标用户画像，例如：不熟悉技术的中小企业老板]，
+对我们的产品 [产品名称/描述] 提出 10 个最可能遇到的真实问题。
+涵盖：使用疑惑、功能边界、费用/权限相关、出错场景。
+每个问题后附一句「用户真实感受」。`,
+      },
+      {
+        name: '扮演面试官做 Mock',
+        desc: '针对特定岗位模拟面试问答，帮助准备和复盘',
+        prompt: `请扮演一位 [公司类型，如 FAANG] 的资深 [岗位，如 Senior Software Engineer] 面试官，
+对我进行一轮技术面试。
+面试主题：[例如 系统设计 / 算法 / 行为面试]
+请先问我第一道题，等我回答后再继续追问或给出反馈。`,
+      },
+      {
+        name: '扮演刁钻客户做压力测试',
+        desc: '预演客户异议和挑战，打磨产品 pitch 或方案说服力',
+        prompt: `请扮演一个对我们方案持怀疑态度的 [客户类型，如 CTO/采购负责人]，
+对以下方案提出最刁钻、最现实的质疑（5-8 个）。
+质疑要具体、有立场，不要泛泛而谈。
+之后我会逐一回应，请继续追问或指出回答的漏洞。
+
+方案概述：
+[简述你要pitch的方案]`,
+      },
+    ],
+  },
+  {
+    id: 'learn',
+    emoji: '🚀',
+    label: '学习加速',
+    scenes: [
+      {
+        name: '解释新概念（用类比）',
+        desc: '用熟悉的领域类比理解陌生技术或概念，降低认知门槛',
+        prompt: `请用类比的方式解释「[概念名称]」。
+我的背景：[描述你熟悉的领域，例如 后端工程师但不熟悉 ML]
+要求：
+1. 先用一个日常生活类比解释核心思想（2-3句）
+2. 再说明类比的边界（哪里不准确）
+3. 最后给出技术准确的定义`,
+      },
+      {
+        name: '生成练习题',
+        desc: '通过做题巩固刚学的知识，比被动阅读效果好 3 倍',
+        prompt: `我刚学完「[主题，例如 React useEffect 的依赖数组]」，
+请出 5 道由浅入深的练习题：
+- 前 2 题：概念理解（选择题或简答）
+- 中间 2 题：代码阅读（给代码问输出或问题在哪）
+- 最后 1 题：实战小任务（动手写代码）
+每题附答案和解析。`,
+      },
+      {
+        name: '总结技术博客要点',
+        desc: '快速提炼长文核心，判断是否值得深读',
+        prompt: `请帮我总结以下技术文章的核心要点，格式：
+📌 一句话总结（这篇文章在说什么）
+🔑 关键观点（3-5 条，每条一句话）
+⚠️ 作者的主要论据或数据
+💡 对我的实际工作最有价值的一点
+❓ 文章没有解决的问题或值得质疑的地方
+
+文章内容：
+[粘贴文章全文或链接内容]`,
+      },
+    ],
+  },
+];
+
+// ── Render nodes ──
+const map = document.getElementById('map');
+CAPABILITIES.forEach(cap => {
+  const node = document.createElement('div');
+  node.className = 'node';
+  node.dataset.id = cap.id;
+  node.innerHTML = `
+    <span class="node-emoji">${cap.emoji}</span>
+    <span class="node-label">${cap.label}</span>
+    <span class="node-count">${cap.scenes.length} 个场景</span>
+  `;
+  node.addEventListener('click', () => togglePanel(cap.id));
+  map.appendChild(node);
+});
+
+// ── Panel logic ──
+let activeId = null;
+const panel = document.getElementById('panel');
+
+function togglePanel(id) {
+  if (activeId === id) {
+    closePanel();
+    return;
+  }
+  activeId = id;
+  document.querySelectorAll('.node').forEach(n => n.classList.toggle('active', n.dataset.id === id));
+  const cap = CAPABILITIES.find(c => c.id === id);
+  renderPanel(cap);
+}
+
+function closePanel() {
+  activeId = null;
+  panel.className = '';
+  panel.innerHTML = '';
+  document.querySelectorAll('.node').forEach(n => n.classList.remove('active'));
+}
+
+function renderPanel(cap) {
+  const scenesHTML = cap.scenes.map((s, i) => `
+    <div class="scene-card">
+      <div class="scene-name">${s.name}</div>
+      <div class="scene-desc">${s.desc}</div>
+      <div class="scene-prompt">${escapeHTML(s.prompt)}</div>
+      <button class="copy-btn" data-cap="${cap.id}" data-scene="${i}">复制提示词</button>
+    </div>
+  `).join('');
+
+  panel.innerHTML = `
+    <div class="panel-inner">
+      <div class="panel-header">
+        <div class="panel-title">
+          <span class="emoji">${cap.emoji}</span>
+          <span>${cap.label} — 使用场景</span>
+        </div>
+        <button class="close-btn" id="closePanel">×</button>
+      </div>
+      <div class="scenes-grid">${scenesHTML}</div>
+    </div>
+  `;
+  panel.className = 'open';
+
+  document.getElementById('closePanel').addEventListener('click', closePanel);
+
+  panel.querySelectorAll('.copy-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const capId = btn.dataset.cap;
+      const sceneIdx = parseInt(btn.dataset.scene);
+      const text = CAPABILITIES.find(c => c.id === capId).scenes[sceneIdx].prompt;
+      navigator.clipboard.writeText(text).then(() => {
+        btn.textContent = '✓ 已复制';
+        btn.classList.add('copied');
+        setTimeout(() => {
+          btn.textContent = '复制提示词';
+          btn.classList.remove('copied');
+        }, 2000);
+      });
+    });
+  });
+
+  // Scroll panel into view smoothly
+  setTimeout(() => panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
+}
+
+function escapeHTML(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── Hint auto-dismiss ──
+const hint = document.getElementById('hint');
+setTimeout(() => hint.classList.add('hidden'), 3000);
+</script>
+</body>
+</html>
